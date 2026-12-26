@@ -97,7 +97,8 @@ release:
 
 # Analyze an existing .opm document
 cli file:
-    cargo run -p opossum_cli -- --file-path {{quote(file)}}
+    mkdir -p target/reports
+    cargo run -p opossum_cli -- --file-path {{quote(file)}} --report-directory target/reports --show-logo false
 
 examples:
     cargo xtask examples
