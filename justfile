@@ -32,7 +32,7 @@ frontend:
 
 _launch mode:
     #!/usr/bin/env python3
-    import os, signal, socket, subprocess, shutil, time, urllib.request
+    import json, os, signal, socket, subprocess, shutil, time, urllib.request
     mode = "{{mode}}"
     if not shutil.which("dx"):
         raise SystemExit("Missing dx. Run just setup-gui")
@@ -42,20 +42,26 @@ _launch mode:
     def ready():
         try:
             with urllib.request.urlopen("http://127.0.0.1:8001/api/version", timeout=1) as response:
-                return response.status == 200
-        except OSError:
+                return response.status == 200 and "backend_version" in json.load(response)
+        except (OSError, ValueError, TypeError):
             return False
     def stop(process):
-        if process and process.poll() is None:
+        if not process:
+            return
+        try:
             os.killpg(process.pid, signal.SIGTERM)
-            try:
-                process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
-                process.wait()
+            for _ in range(50):
+                process.poll()
+                os.killpg(process.pid, 0)
+                time.sleep(.1)
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.wait()
     def interrupt(*args):
         raise SystemExit(130)
     signal.signal(signal.SIGTERM, interrupt)
+    signal.signal(signal.SIGINT, interrupt)
     subprocess.run(["just", "build"], check=True)
     backend = client = None
     try:
@@ -85,13 +91,16 @@ _launch mode:
             time.sleep(.2)
         raise SystemExit(client.returncode)
     finally:
-        stop(client)
-        stop(backend)
+        try:
+            stop(client)
+        finally:
+            stop(backend)
 
 # Build both development sidecars
 build:
     cargo build --locked --target-dir target -p opossum_cli -p opossum_backend
 
+# Build optimized CLI and backend
 release:
     cargo build --locked --release -p opossum_cli -p opossum_backend
 
@@ -100,37 +109,48 @@ cli file:
     mkdir -p target/reports
     cargo run -p opossum_cli -- --file-path {{quote(file)}} --report-directory target/reports --show-logo false
 
+# Generate model documents
 examples:
     cargo xtask examples
 
+# Run workspace tests
 test:
     cargo test --workspace
 
+# Run optical core tests
 test-core:
     cargo test -p opossum_core
 
+# Exercise fixed detector alignment
 test-alignment:
     cargo test -p opossum_optimization --test alignment_test
 
+# Format Rust sources
 fmt:
     cargo fmt --all
 
+# Run Clippy across targets
 lint:
     cargo clippy --workspace --all-targets
 
+# Check style and tests
 check:
     cargo fmt --all -- --check
     just lint
     just test
 
+# Run the workspace CI task
 ci:
     cargo xtask ci
 
+# Collect coverage using grcov
 coverage:
     cargo xtask coverage
 
+# Serve the handbook using mdBook
 docs:
     cd doc/book && mdbook serve
 
+# Remove Cargo artifacts
 clean:
     cargo clean
