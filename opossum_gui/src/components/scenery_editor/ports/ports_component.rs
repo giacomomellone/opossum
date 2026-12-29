@@ -1,12 +1,12 @@
 // File: opossum_gui/src/components/scenery_editor/ports/ports_component.rs
 
 use crate::components::scenery_editor::{
-    GraphState, GraphsWorkspaceState,
+    EditorStateStoreExt, GraphState, GraphsWorkspaceState,
     constants::{BORDER_WIDTH, PORT_HEIGHT, PORT_WIDTH},
     graph_workspace::{GraphStateStoreExt, GraphStoreStoreExt},
     node::NodeElement,
     ports::{
-        hooks::{use_on_context_menu, use_on_mouse_down, use_on_mouse_enter, use_on_mouse_leave},
+        hooks::{use_on_context_menu, use_on_mouse_down},
         port_map_component::PortMapComponent,
     },
 };
@@ -86,14 +86,26 @@ pub fn NodePort(
 
     let on_mouse_down_handler =
         use_on_mouse_down(node_id, port_name.clone(), port_type, abs_port_position);
-    let on_mouse_leave_handler = use_on_mouse_leave(editor_status);
-    let on_mouse_enter_handler = use_on_mouse_enter(
-        editor_status,
-        port_name.clone(),
-        node_id,
-        port_type,
-        external_port_opt.is_some(),
-    );
+    let is_snap_target = use_memo({
+        let port_name = port_name.clone();
+        move || {
+            editor_status
+                .edge_in_creation()
+                .read()
+                .as_ref()
+                .and_then(|edge| edge.end_port())
+                .is_some_and(|port| {
+                    port.node_id == node_id
+                        && port.port_type == port_type
+                        && port.port_name == port_name
+                })
+        }
+    });
+    let snap_class = if is_snap_target() {
+        "connection-target"
+    } else {
+        ""
+    };
     let on_context_menu_handler = use_on_context_menu(
         workspace,
         graph_store,
@@ -111,7 +123,7 @@ pub fn NodePort(
     rsx! {
         div {
             "data-testid": "{port_test_id}",
-            class: "port {port_class}",
+            class: "port {port_class} {snap_class}",
             title: "{port_name}",
             style: format!(
                 "left: {}px; top: {}px; width: {}px; height: {}px; border-width: {}px; transform: translateX(-50%) translateX({}px) translateY(-50%)",
@@ -126,14 +138,6 @@ pub fn NodePort(
             onmousedown: move |e: MouseEvent| {
                 e.stop_propagation();
                 on_mouse_down_handler.call(e);
-            },
-            onmouseenter: move |e: MouseEvent| {
-                e.stop_propagation();
-                on_mouse_enter_handler.call(e);
-            },
-            onmouseleave: move |e: MouseEvent| {
-                e.stop_propagation();
-                on_mouse_leave_handler.call(e);
             },
             oncontextmenu: move |e: MouseEvent| {
                 e.stop_propagation();

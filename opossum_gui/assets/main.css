@@ -1157,8 +1157,13 @@ button.material-btn:hover{
     cursor: pointer;
 }
 
-.port:hover {
+.port:hover,
+.port.connection-target {
     box-shadow: 0 0 10px #e68c05;
+}
+
+.node:has(.port.connection-target) {
+    outline: 2px solid #e68c05;
 }
 
 .output-port {
