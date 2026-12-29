@@ -64,54 +64,66 @@ impl EdgeCreation {
         nodes: &HashMap<Uuid, NodeElement>,
         mapped_ports: &PortMap,
     ) {
-        let target_type = match self.start_port.port_type {
-            PortType::Input => PortType::Output,
-            PortType::Output => PortType::Input,
-        };
+        if let Some((port, position)) = self.nearest_snap_target(pointer, zoom, nodes, mapped_ports)
+        {
+            self.end_port = Some(port);
+            self.end = position;
+        } else {
+            self.end_port = None;
+            self.end = pointer;
+        }
+    }
+
+    fn nearest_snap_target(
+        &self,
+        pointer: Point2D<f64>,
+        zoom: f64,
+        nodes: &HashMap<Uuid, NodeElement>,
+        mapped_ports: &PortMap,
+    ) -> Option<(EdgePort, Point2D<f64>)> {
+        let target_type = self.start_port.port_type.opposite();
         // Keep the entire port inside the capture radius, including when zoomed in.
         let capture_radius = (SNAP_RADIUS_PX / zoom).max(PORT_WIDTH.hypot(PORT_HEIGHT) / 2.0);
         let release_radius = capture_radius + SNAP_RELEASE_MARGIN_PX / zoom;
-        let mut nearest: Option<(f64, Uuid, &String, Point2D<f64>)> = None;
-        for node in nodes
+
+        nodes
             .values()
             .filter(|node| node.id() != self.start_port.node_id)
-        {
-            let ports = match target_type {
-                PortType::Input => node.input_ports(),
-                PortType::Output => node.output_ports(),
-            };
-            for name in ports {
+            .flat_map(|node| {
+                let ports = match target_type {
+                    PortType::Input => node.input_ports(),
+                    PortType::Output => node.output_ports(),
+                };
+                ports.iter().map(move |name| (node, name))
+            })
+            .filter_map(|(node, name)| {
                 let position = node.abs_port_position(target_type, name);
                 let distance_sq = (position - pointer).square_length();
-                let retained = self
+                let is_current_target = self
                     .end_port
                     .as_ref()
                     .is_some_and(|port| port.node_id == node.id() && port.port_name == *name);
-                let radius = if retained {
+                let radius = if is_current_target {
                     release_radius
                 } else {
                     capture_radius
                 };
-                if distance_sq <= radius * radius
-                    && nearest
-                        .as_ref()
-                        .is_none_or(|(best, ..)| distance_sq < *best)
-                    && !mapped_ports.contains_port_of_node(node.id(), name)
-                {
-                    nearest = Some((distance_sq, node.id(), name, position));
-                }
-            }
-        }
-        self.end = pointer;
-        self.end_port = nearest.map(|(_, node_id, name, position)| {
-            self.end = position;
-            EdgePort {
-                node_id,
-                port_name: name.clone(),
-                port_type: target_type,
-            }
-        });
+
+                (distance_sq <= radius * radius
+                    && !mapped_ports.contains_port_of_node(node.id(), name))
+                .then_some((distance_sq, node.id(), name, position))
+            })
+            .min_by(|(left, ..), (right, ..)| left.total_cmp(right))
+            .map(|(_, node_id, name, position)| {
+                let port = EdgePort {
+                    node_id,
+                    port_name: name.clone(),
+                    port_type: target_type,
+                };
+                (port, position)
+            })
     }
+
     pub const fn start_port(&self) -> &EdgePort {
         &self.start_port
     }
