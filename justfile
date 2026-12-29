@@ -44,6 +44,7 @@ frontend:
 _launch mode:
     #!/usr/bin/env python3
     import json, os, signal, socket, subprocess, shutil, time, urllib.request
+    from pathlib import Path
     mode = "{{mode}}"
     if not shutil.which("dx"):
         raise SystemExit("Missing dx. Run just setup-gui")
@@ -84,21 +85,29 @@ _launch mode:
         if occupied(8001):
             if not ready():
                 raise SystemExit("Port 8001 occupied without a healthy /api/version")
-            print("Reusing existing backend")
+            print("Reusing existing backend", flush=True)
         else:
-            backend = subprocess.Popen(["./target/debug/opossum_backend"], start_new_session=True)
+            backend_log = Path("target/opossum_backend.log")
+            print(f"Backend logs: {backend_log}", flush=True)
+            with backend_log.open("ab") as log:
+                backend = subprocess.Popen(
+                    ["./target/debug/opossum_backend"],
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                )
             for _ in range(100):
                 if backend.poll() is not None:
-                    raise SystemExit("Backend exited during startup")
+                    raise SystemExit(f"Backend exited during startup. See {backend_log}")
                 if ready():
                     break
                 time.sleep(.1)
             else:
-                raise SystemExit("Backend readiness timeout")
+                raise SystemExit(f"Backend readiness timeout. See {backend_log}")
         client = subprocess.Popen(args, cwd="opossum_gui", start_new_session=True)
         while client.poll() is None:
             if backend and backend.poll() is not None:
-                raise SystemExit("Backend stopped")
+                raise SystemExit(f"Backend stopped. See {backend_log}")
             time.sleep(.2)
         raise SystemExit(client.returncode)
     finally:

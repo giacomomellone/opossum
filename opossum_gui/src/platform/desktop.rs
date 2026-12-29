@@ -57,6 +57,25 @@ fn read_icon() -> Option<Icon> {
     Icon::from_rgba(rgba.into_raw(), width, height).ok()
 }
 
+/// Dioxus development bundles omit the macOS icon resource, and Tao's window icon
+/// does not set the Dock tile on macOS.
+#[cfg(all(target_os = "macos", debug_assertions))]
+fn set_development_dock_icon() {
+    use objc2::{AnyThread, MainThreadMarker};
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::NSData;
+
+    let Some(main_thread) = MainThreadMarker::new() else {
+        return;
+    };
+    let data = NSData::with_bytes(include_bytes!("../../assets/icons/512x512.png"));
+    if let Some(icon) = NSImage::initWithData(NSImage::alloc(), &data) {
+        let app = NSApplication::sharedApplication(main_thread);
+        // SAFETY: AppKit allows a non-null NSImage here, and we're on the main thread.
+        unsafe { app.setApplicationIconImage(Some(&icon)) };
+    }
+}
+
 /// Spawns the opossum_backend binary alongside the frontend in release builds.
 #[cfg(not(debug_assertions))]
 fn start_backend() -> Result<ProcessHandle, String> {
@@ -185,6 +204,9 @@ pub fn launch(root_component: fn() -> Element) {
 #[component]
 pub fn PlatformLifecycle(children: Element) -> Element {
     let window = use_window();
+
+    #[cfg(all(target_os = "macos", debug_assertions))]
+    use_hook(set_development_dock_icon);
 
     // Clamp initial window size to 95% of the active monitor if the screen is smaller than 1280x800
     use_hook(move || {
