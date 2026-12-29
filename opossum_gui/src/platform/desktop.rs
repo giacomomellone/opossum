@@ -79,32 +79,14 @@ fn set_development_dock_icon() {
 /// Spawns the opossum_backend binary alongside the frontend in release builds.
 #[cfg(not(debug_assertions))]
 fn start_backend() -> Result<ProcessHandle, String> {
-    use std::env;
     use std::io::Read;
     use std::process::{Command, Stdio};
     use std::thread;
     use std::time::Duration;
 
-    let gui_exe_path =
-        env::current_exe().map_err(|e| format!("Could not get current executable path: {e}"))?;
-
-    let gui_exe_dir = gui_exe_path
-        .parent()
-        .ok_or("Could not get executable directory.")?;
-
-    #[cfg(target_os = "windows")]
-    let backend_path = gui_exe_dir.join("opossum_backend.exe");
-    #[cfg(target_os = "linux")]
-    let backend_path = gui_exe_dir.join("opossum_backend");
-
+    let backend_path = super::sidecars::find_sidecar("opossum_backend")
+        .map_err(|e| format!("Could not locate the backend executable: {e}"))?;
     println!("Starting backend server at {}", backend_path.display());
-
-    if !backend_path.exists() {
-        return Err(format!(
-            "The backend executable was not found.\nPath: {}",
-            backend_path.display()
-        ));
-    }
 
     let mut command = Command::new(&backend_path);
     command.stderr(Stdio::piped());

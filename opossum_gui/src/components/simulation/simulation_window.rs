@@ -1,7 +1,7 @@
 use crate::{
     APP_CONFIG, OPOSSUM_UI_LOGS,
     api::{self, eval_action_run},
-    components::simulation::utils::find_cli_executable,
+    platform::sidecars::find_sidecar,
 };
 use dioxus::prelude::*;
 use futures_util::StreamExt;
@@ -61,6 +61,14 @@ pub fn SimulationWindow(
                             is_running.set(false);
                             continue;
                         };
+                        let cli_path = match find_sidecar("opossum_cli") {
+                            Ok(path) => path,
+                            Err(e) => {
+                                let _ = writeln!(output.write(), "[ERROR] {e}");
+                                is_running.set(false);
+                                continue;
+                            }
+                        };
                         let model_file_name = model_file_path().map_or_else(
                             || PathBuf::from("default"),
                             |model_file_path| PathBuf::from(model_file_path.file_stem().unwrap()),
@@ -107,13 +115,6 @@ pub fn SimulationWindow(
                             }),
                         );
 
-                        let Ok(cli_path) = find_cli_executable() else {
-                            output
-                                .write()
-                                .push_str("[ERROR] Opossum CLI executable not found.\n");
-                            is_running.set(false);
-                            continue;
-                        };
                         let mut cmd = tokio::process::Command::new(cli_path);
                         cmd.arg("-r")
                             .arg(report_dir.as_path())
