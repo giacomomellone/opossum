@@ -1,14 +1,19 @@
 use crate::{
     CONNECTIONS_PLACING_BY_DISTANCE, NODE_PLACEMENTS,
     components::scenery_editor::{
-        EditorStateStoreExt, GraphState,
+        EditorStateStoreExt, GraphState, NodeElement,
+        constants::{PORT_HEIGHT, PORT_WIDTH},
         edges::{edge_component::EdgeComponent, edge_path},
         graph_workspace::{GraphStateStoreExt, GraphStoreStoreExt},
     },
 };
 use dioxus::{html::geometry::euclid::default::Point2D, prelude::*};
 use opossum_core::prelude::*;
+use std::collections::HashMap;
 use uuid::Uuid;
+
+const SNAP_RADIUS_PX: f64 = 16.0;
+const SNAP_RELEASE_MARGIN_PX: f64 = 6.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct NewEdgeCreationStart {
@@ -52,25 +57,60 @@ impl EdgeCreation {
             end: start,
         }
     }
-    pub fn shift_end(&mut self, shift: Point2D<f64>) {
-        self.end.x += shift.x;
-        self.end.y += shift.y;
-    }
-    pub fn set_end_port(&mut self, end_port: Option<EdgePort>) {
-        self.end_port = end_port;
-    }
-    pub fn is_valid(&self) -> bool {
-        if let Some(end_port) = &self.end_port {
-            if end_port.node_id == self.start_port.node_id {
-                return false;
+    pub fn update_end(
+        &mut self,
+        pointer: Point2D<f64>,
+        zoom: f64,
+        nodes: &HashMap<Uuid, NodeElement>,
+        mapped_ports: &PortMap,
+    ) {
+        let target_type = match self.start_port.port_type {
+            PortType::Input => PortType::Output,
+            PortType::Output => PortType::Input,
+        };
+        // Keep the entire port inside the capture radius, including when zoomed in.
+        let capture_radius = (SNAP_RADIUS_PX / zoom).max(PORT_WIDTH.hypot(PORT_HEIGHT) / 2.0);
+        let release_radius = capture_radius + SNAP_RELEASE_MARGIN_PX / zoom;
+        let mut nearest: Option<(f64, Uuid, &String, Point2D<f64>)> = None;
+        for node in nodes
+            .values()
+            .filter(|node| node.id() != self.start_port.node_id)
+        {
+            let ports = match target_type {
+                PortType::Input => node.input_ports(),
+                PortType::Output => node.output_ports(),
+            };
+            for name in ports {
+                let position = node.abs_port_position(target_type, name);
+                let distance_sq = (position - pointer).square_length();
+                let retained = self
+                    .end_port
+                    .as_ref()
+                    .is_some_and(|port| port.node_id == node.id() && port.port_name == *name);
+                let radius = if retained {
+                    release_radius
+                } else {
+                    capture_radius
+                };
+                if distance_sq <= radius * radius
+                    && nearest
+                        .as_ref()
+                        .is_none_or(|(best, ..)| distance_sq < *best)
+                    && !mapped_ports.contains_port_of_node(node.id(), name)
+                {
+                    nearest = Some((distance_sq, node.id(), name, position));
+                }
             }
-            if end_port.port_type == self.start_port.port_type {
-                return false;
-            }
-            true
-        } else {
-            false
         }
+        self.end = pointer;
+        self.end_port = nearest.map(|(_, node_id, name, position)| {
+            self.end = position;
+            EdgePort {
+                node_id,
+                port_name: name.clone(),
+                port_type: target_type,
+            }
+        });
     }
     pub const fn start_port(&self) -> &EdgePort {
         &self.start_port
@@ -124,6 +164,7 @@ pub fn EdgeCreationComponent() -> Element {
             };
             rsx! {
                 path {
+                    "data-testid": "connection-preview",
                     d: new_path,
                     stroke: "black",
                     fill: "transparent",
@@ -132,4 +173,53 @@ pub fn EdgeCreationComponent() -> Element {
             }
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::components::scenery_editor::{NodeType, ports::ports_component::Ports};
+    use dioxus::html::geometry::euclid::default::Vector2D;
+
+    #[test]
+    fn snaps_and_releases_at_screen_distances_across_zoom_levels() {
+        let target_id = Uuid::from_u128(2);
+        let target = NodeElement::new(
+            "target".into(),
+            NodeType::Optical("dummy".into()),
+            target_id,
+            Point2D::new(100.0, 100.0),
+            Ports::new(vec!["input".into()], vec![]),
+            false,
+            0,
+        );
+        let port_position = target.abs_port_position(PortType::Input, "input");
+        let nodes = HashMap::from([(target_id, target)]);
+        let mapped_ports = PortMap::default();
+
+        for zoom in [0.5, 1.0, 1.5] {
+            let at_distance = |px| port_position - Vector2D::new(px / zoom, 0.0);
+            let mut edge = EdgeCreation::new(
+                Uuid::from_u128(1),
+                "output".into(),
+                PortType::Output,
+                Point2D::zero(),
+            );
+
+            edge.update_end(at_distance(19.0), zoom, &nodes, &mapped_ports);
+            assert!(edge.end_port().is_none());
+
+            edge.update_end(at_distance(12.0), zoom, &nodes, &mapped_ports);
+            assert_eq!(edge.end_port().map(|port| port.node_id), Some(target_id));
+            assert_eq!(edge.end, port_position);
+
+            edge.update_end(at_distance(19.0), zoom, &nodes, &mapped_ports);
+            assert_eq!(edge.end, port_position);
+
+            let outside = at_distance(28.0);
+            edge.update_end(outside, zoom, &nodes, &mapped_ports);
+            assert!(edge.end_port().is_none());
+            assert_eq!(edge.end, outside);
+        }
+    }
 }

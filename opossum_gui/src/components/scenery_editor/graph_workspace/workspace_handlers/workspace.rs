@@ -184,8 +184,8 @@ fn apply_drag_handler(
                     });
                 }
                 DragStatus::Edge(edge_creation_start) => {
-                    if let Some(e) = workspace.tabs().get(graph_id).map(|g| g.editor_state()) {
-                        let mut edge_in_creation = e.edge_in_creation();
+                    if let Some(graph) = workspace.tabs().get(graph_id) {
+                        let mut edge_in_creation = graph.editor_state().edge_in_creation();
                         let mut e_write = edge_in_creation.write();
                         let edge = e_write.get_or_insert_with(|| {
                             EdgeCreation::new(
@@ -195,7 +195,15 @@ fn apply_drag_handler(
                                 edge_creation_start.start_pos,
                             )
                         });
-                        edge.shift_end(node_edge_shift);
+                        let editor_origin = workspace.editor_area_of(graph_id).origin;
+                        let pointer = (mouse_to_graph_shift - editor_origin) / current_zoom;
+                        let store = graph.graph_store();
+                        edge.update_end(
+                            pointer.to_point(),
+                            current_zoom,
+                            &store.nodes().peek(),
+                            &store.mapped_ports().peek(),
+                        );
                     }
                 }
                 DragStatus::ArmedSelection(start) => {

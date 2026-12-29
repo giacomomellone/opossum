@@ -438,8 +438,9 @@ pub fn use_drag_end(
                     workspace_processor.send(GraphsWorkspaceAction::SetSelectionBox(None));
                 }
                 DragStatus::Edge(_) => {
-                    if let Some(edge) = editor_status.edge_in_creation().read().clone()
-                        && edge.is_valid()
+                    // Leaving the editor ends the drag without committing its preview.
+                    if nodes_in_selection.is_some()
+                        && let Some(edge) = editor_status.edge_in_creation().peek().as_ref()
                         && let (Some(end_port), start_port) = (edge.end_port(), edge.start_port())
                     {
                         let (start_port, end_port) = if start_port.port_type == PortType::Output {
