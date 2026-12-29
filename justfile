@@ -1,7 +1,21 @@
+# Run just gui for the full desktop app or just web for the browser.
+[private]
 default:
-    @just --list
+    @echo 'Start here → just gui (desktop) or just web (browser)'
+    @echo 'Both manage the backend. Stop with Ctrl+C. Use a trusted network (0.0.0.0:8001).'
+    @echo
+    @just --list --unsorted
+
+# Open the desktop app and start or reuse the backend
+[group('Launch OPOSSUM')]
+gui: (_launch "desktop")
+
+# Serve http://localhost:8085 and start or reuse the backend
+[group('Launch OPOSSUM')]
+web: (_launch "web")
 
 # Check dependencies without installing anything
+[group('Setup')]
 doctor:
     #!/usr/bin/env bash
     failed=0
@@ -12,21 +26,18 @@ doctor:
     exit "$failed"
 
 # Install missing Dioxus and WebAssembly tooling
+[group('Setup')]
 setup-gui:
     command -v dx || cargo install dioxus-cli --version 0.7.10 --locked
     rustup target add wasm32-unknown-unknown
 
-# Launch desktop with a managed backend
-gui: (_launch "desktop")
-
-# Launch web on localhost port 8085
-web: (_launch "web")
-
-# The backend listens on 0.0.0.0:8001. Use a trusted network.
+# API only on 0.0.0.0:8001. Use a trusted network.
+[group('Separate processes for debugging')]
 backend: build
     ./target/debug/opossum_backend
 
-# Launch just the desktop client
+# Desktop client only. Start just backend in another terminal first.
+[group('Separate processes for debugging')]
 frontend:
     cd opossum_gui && dx serve --platform desktop
 
@@ -97,60 +108,74 @@ _launch mode:
             stop(backend)
 
 # Build both development sidecars
+[group('Build and clean')]
 build:
     cargo build --locked --target-dir target -p opossum_cli -p opossum_backend
 
 # Build optimized CLI and backend
+[group('Build and clean')]
 release:
     cargo build --locked --release -p opossum_cli -p opossum_backend
 
-# Analyze an existing .opm document
+# Run an .opm file without a GUI and write reports to target/reports/
+[group('Launch OPOSSUM')]
 cli file:
     mkdir -p target/reports
     cargo run -p opossum_cli -- --file-path {{quote(file)}} --report-directory target/reports --show-logo false
 
 # Generate model documents
+[group('Examples and handbook')]
 examples:
     cargo xtask examples
 
 # Run workspace tests
+[group('Verification')]
 test:
     cargo test --workspace
 
 # Run optical core tests
+[group('Verification')]
 test-core:
     cargo test -p opossum_core
 
 # Exercise fixed detector alignment
+[group('Verification')]
 test-alignment:
     cargo test -p opossum_optimization --test alignment_test
 
 # Format Rust sources
+[group('Verification')]
 fmt:
     cargo fmt --all
 
 # Run Clippy across targets
+[group('Verification')]
 lint:
     cargo clippy --workspace --all-targets
 
 # Check style and tests
+[group('Verification')]
 check:
     cargo fmt --all -- --check
     just lint
     just test
 
 # Run the workspace CI task
+[group('Verification')]
 ci:
     cargo xtask ci
 
 # Collect coverage using grcov
+[group('Verification')]
 coverage:
     cargo xtask coverage
 
 # Serve the handbook using mdBook
+[group('Examples and handbook')]
 docs:
     cd doc/book && mdbook serve
 
 # Remove Cargo artifacts
+[group('Build and clean')]
 clean:
     cargo clean
