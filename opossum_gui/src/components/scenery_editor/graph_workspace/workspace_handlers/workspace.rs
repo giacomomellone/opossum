@@ -186,8 +186,7 @@ fn apply_drag_handler(
                 DragStatus::Edge(edge_creation_start) => {
                     if let Some(graph) = workspace.tabs().get(graph_id) {
                         let mut edge_in_creation = graph.editor_state().edge_in_creation();
-                        let mut e_write = edge_in_creation.write();
-                        let edge = e_write.get_or_insert_with(|| {
+                        let mut edge = edge_in_creation.peek().clone().unwrap_or_else(|| {
                             EdgeCreation::new(
                                 edge_creation_start.src_node,
                                 edge_creation_start.src_port.clone(),
@@ -204,6 +203,7 @@ fn apply_drag_handler(
                             &store.nodes().peek(),
                             &store.mapped_ports().peek(),
                         );
+                        edge_in_creation.set(Some(edge));
                     }
                 }
                 DragStatus::ArmedSelection(start) => {
